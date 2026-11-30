@@ -1,6 +1,9 @@
 {
   "name": "freekit-tools",
-  "owner": { "name": "FreeKit" },
+  "description": "Free small tools from FreeKit. skill-vet scans third-party Claude skills before you install them.",
+  "owner": {
+    "name": "FreeKit"
+  },
   "plugins": [
     {
       "name": "skill-vet",

@@ -2,6 +2,11 @@
   "name": "skill-vet",
   "version": "0.1.0",
   "description": "Scan third-party Claude skills before you install them. One skill + one small readable hook that stops installs until a scan was done.",
-  "author": { "name": "FreeKit" },
-  "license": "MIT"
+  "author": {
+    "name": "FreeKit"
+  },
+  "license": "MIT",
+  "network": {
+    "hosts": []
+  }
 }
