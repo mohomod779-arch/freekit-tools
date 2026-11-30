@@ -1,0 +1,11 @@
+{
+  "name": "freekit-tools",
+  "owner": { "name": "FreeKit" },
+  "plugins": [
+    {
+      "name": "skill-vet",
+      "source": "./plugins/skill-vet",
+      "description": "Scan third-party Claude skills before you install them; a small readable hook stops installs until a scan was done."
+    }
+  ]
+}
