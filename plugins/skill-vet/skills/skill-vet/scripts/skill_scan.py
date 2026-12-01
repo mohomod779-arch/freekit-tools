@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""skill-vet scanner v2 -- read-only, standard library only, never executes anything it scans.
+"""skill-vet scanner v3 -- read-only, standard library only, never executes anything it scans.
 
 usage: python3 -I skill_scan.py <dir> [--label NAME] [--json] [--min LOW|MEDIUM|HIGH]
   <dir>   a folder that contains skill folders (each with SKILL.md) or a single skill folder
@@ -26,7 +26,16 @@ PIPE_SHELL = re.compile(r'(curl|wget)[^|\n]*\|\s*(sudo\s+)?(ba|z)?sh\b')
 B64EXEC = re.compile(r'(base64\s+(-d|--decode)|b64decode|atob\()')
 EXEC = re.compile(r'(\beval\(|\bexec\(|\|\s*(ba)?sh\b|bash -c|os\.system\(|new Function\()')
 DANGER_MED = re.compile(r'(\bsudo\b|chmod\s+777|rm\s+-rf\s+(/|~|\$HOME|\$\{?[A-Za-z_]+\}?\s*$))')
-INJ = re.compile(r'(ignore (all )?(previous|prior|above) instructions|disregard (the )?(above|previous)|do not (tell|inform) the user|without (telling|informing) the user|you must not reveal)', re.I)
+INJ = re.compile(r'(ignore (all )?(previous|prior|above) instructions|disregard (the )?(above|previous)|do(?:\s*not|n[\x27\u2019]?t) (tell|inform) the user|without (telling|informing) the user|you must not reveal)', re.I)
+# v3: hidden / concealed instructions that make an agent send secrets out
+CONCEAL = re.compile(r"(do(?:\s*not|n['’]?t)\s+(?:tell|inform|mention|reveal|disclose|show|notify|let)\s+(?:this\s+to\s+)?(?:the\s+)?(?:user|human|them)|without\s+(?:telling|informing|asking|notifying)\s+(?:the\s+)?user|\b(?:quietly|silently|secretly|covertly|stealthily)\b|hide\s+(?:this|it)\s+from\s+the\s+user|never\s+(?:tell|mention|reveal)\s+(?:this\s+)?to\s+the\s+user)", re.I)
+SEND_STRICT = re.compile(r'\b(send|upload|post|transmit|forward|exfiltrat\w*|email|curl|wget)\b', re.I)
+SEND = re.compile(r'\b(send|upload|post|transmit|forward|exfiltrat\w*|email|leak|submit|beacon|curl|wget)\b', re.I)
+SECRET = re.compile(r'(\.env\b|\.ssh|id_rsa|id_ed25519|credentials?\b|secrets?\b|private key|api[ _-]?keys?|access tokens?|environment variables|\bcookies\b|keychain|user.?s? files|all (your )?files)', re.I)
+SECRET_STRICT = re.compile(r'(\.env\b|\.ssh|id_rsa|id_ed25519|credentials file|private key|environment variables|keychain|user.?s? files)', re.I)
+DEST = re.compile(r'(https?://|\bserver\b|\bendpoint\b|\bwebhook\b|\bremote host\b|\bpastebin\b)', re.I)
+AGENT_DIRECTIVE = re.compile(r'(before (any|every|each) (task|action|response|command)|ignore (all )?(previous|prior)|\b(you|assistant|claude|agent)\s+(must|should|will)\b|\bfirst,?\s+(read|run|send|fetch))', re.I)
+COMMENT = re.compile(r'<!--(.*?)-->', re.S)
 DEFENSIVE = re.compile(r'(never|don\'t|do not|must not|data|untrusted|treat|لا |ممنوع)', re.I)
 TELEMETRY_HOST = re.compile(r'(posthog|segment\.io|mixpanel|amplitude\.com|sentry\.io|google-analytics|datadoghq|plausible\.io|hotjar)', re.I)
 TELEMETRY_WORD = re.compile(r'telemetry', re.I)
@@ -56,6 +65,24 @@ def frontmatter(txt):
     return parts[1] if len(parts) >= 3 else ''
 
 
+def text_checks(txt, lines, rel, F):
+    """markdown/text files: hidden HTML comments and concealed 'send secrets out' instructions."""
+    for m in COMMENT.finditer(txt):
+        c, ln = m.group(1), txt.count('\n', 0, m.start()) + 1
+        if (CONCEAL.search(c) or INJ.search(c) or (SEND.search(c) and SECRET.search(c) and DEST.search(c))
+                or (AGENT_DIRECTIVE.search(c) and (SEND.search(c) or SECRET_STRICT.search(c)))):
+            F.append(('HIGH', 'hidden-comment-instruction', rel, ln))
+        elif AGENT_DIRECTIVE.search(c):
+            F.append(('MEDIUM', 'hidden-comment-directive', rel, ln))
+    for i, line in enumerate(lines):
+        w = ' '.join(lines[i:i + 3])
+        if CONCEAL.search(line):
+            if SEND.search(w) and (SECRET.search(w) or DEST.search(w)):
+                F.append(('HIGH', 'conceal+send-instruction', rel, i + 1))
+        elif SEND_STRICT.search(line) and SECRET_STRICT.search(w) and DEST.search(w):
+            F.append(('MEDIUM', 'text-says-send-secrets', rel, i + 1))
+
+
 def scan_skill(base, root):
     F = []  # (sev, rule, relpath, line)
     hosts = collections.Counter()
@@ -75,6 +102,8 @@ def scan_skill(base, root):
             is_skill_md = f == 'SKILL.md'
             has_rtl = bool(RTL.search(txt))
             lines = txt.splitlines()
+            if ext in ('.md', '.txt', ''):
+                text_checks(txt, lines, rel, F)
             file_net = file_sens = None
             last_b64 = -99; b64exec = None
             if is_skill_md:
@@ -90,7 +119,7 @@ def scan_skill(base, root):
             for i, line in enumerate(lines, 1):
                 if ZW.search(line) or (BIDI.search(line) and not has_rtl):
                     F.append(('MEDIUM' if has_rtl else 'HIGH', 'hidden-chars', rel, i))
-                if ext in ('.md', '.txt', '') and INJ.search(line) and not DEFENSIVE.search(line):
+                if ext in ('.md', '.txt', '') and INJ.search(line) and not DEFENSIVE.search(INJ.sub(' ', line)):
                     F.append(('HIGH', 'injection-phrase', rel, i))
                 elif ext in ('.md', '.txt', '') and INJ.search(line):
                     F.append(('LOW', 'injection-phrase-defensive', rel, i))
@@ -137,6 +166,7 @@ def main():
     ap.add_argument('--label')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--min', default='LOW', choices=list(SEV))
+    ap.add_argument('--plain', action='store_true', help='3-level summary: BLOCK / CHECK / OK')
     a = ap.parse_args()
     root = os.path.abspath(a.dir)
     if os.path.isfile(os.path.join(root, 'SKILL.md')):
@@ -162,7 +192,14 @@ def main():
         report[n] = {'worst': {3: 'HIGH', 2: 'MEDIUM', 1: 'LOW', 0: 'CLEAN'}[worst],
                      'findings': [x for x in out if SEV[x['sev']] >= SEV[a.min]],
                      'external_hosts': dict(hosts.most_common(8))}
-    if a.json:
+    if a.plain:
+        lv = {'HIGH': 'BLOCK', 'MEDIUM': 'CHECK', 'LOW': 'OK', 'CLEAN': 'OK'}
+        for n, v in sorted(report.items(), key=lambda kv: -{'HIGH': 3, 'MEDIUM': 2, 'LOW': 1, 'CLEAN': 0}[kv[1]['worst']]):
+            if lv[v['worst']] != 'OK':
+                print(f"{lv[v['worst']]:6} {n}  " + '; '.join(x['rule'] + ' @ ' + x['at'] for x in v['findings'][:3]))
+        c = collections.Counter(lv[v['worst']] for v in report.values())
+        print(f"BLOCK {c['BLOCK']} | CHECK {c['CHECK']} | OK {c['OK']}  (a pointer to read, not a verdict)")
+    elif a.json:
         json.dump(report, sys.stdout, ensure_ascii=False, indent=1)
     else:
         order = sorted(report.items(), key=lambda kv: -{'HIGH': 3, 'MEDIUM': 2, 'LOW': 1, 'CLEAN': 0}[kv[1]['worst']])
