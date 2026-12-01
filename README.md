@@ -12,7 +12,7 @@ Scan third-party Claude skills before you install them.
 ```
 أريد تنزّل plugin اسمه skill-vet من GitHub (mohomod779-arch/freekit-tools) وتفعّله. سوّي بالترتيب ولا تتخطى خطوة:
 1. شغّل: claude plugin marketplace add mohomod779-arch/freekit-tools
-2. اقرأ لي هذي الملفات من الـplugin واشرح كل واحد بسطرين قبل أي install: .claude-plugin/plugin.json و hooks/hooks.json و hooks/guard.py. الـhook ينفّذ كود على جهازي، فقلي بوضوح شنو يسوي وشنو ما يسوي.
+2. اقرأ لي هذي الملفات من الـplugin واشرح كل واحد بسطرين قبل أي install: .claude-plugin/plugin.json و hooks/hooks.json و hooks/guard.py و hooks/audit_session.py. الـhook ينفّذ كود على جهازي، فقلي بوضوح شنو يسوي وشنو ما يسوي.
 3. استنى موافقتي.
 4. بعد ما أوافق: claude plugin install skill-vet@freekit-tools
 5. قلي أسوي /reload-plugins، وبعدين اختبر الـhook بأمر تجريبي: npx skills add test/test (لازم ينمنع برسالة skill-vet). لا تنزّل أي شي فعلي.
@@ -26,7 +26,7 @@ python3 -I plugins/skill-vet/skills/skill-vet/scripts/skill_scan.py <مجلد> -
 - `--label` يكتب ختم فحص لمدة 24 ساعة (بس إذا ما فيه HIGH). الـhook يقبل التنزيل بعد الختم.
 - `--plain` يطبع ملخص بثلاث مستويات: BLOCK / CHECK / OK.
 - الفحص يلفت نظرك، ما يعطي حكم. افتح كل `ملف:سطر` واقرأه.
-- السكربت 225 سطر وبدون مكتبات خارجية (stdlib فقط): تقدر تقراه بنفسك قبل ما تثق بيه.
+- السكربت 225 سطر وبدون مكتبات خارجية: تقدر تقراه كله بدقايق.
 
 ## شنو يكشف
 | الخطورة | أمثلة |
@@ -35,14 +35,8 @@ python3 -I plugins/skill-vet/skills/skill-vet/scripts/skill_scan.py <مجلد> -
 | MEDIUM | `allowed-tools` مقيّد، أوامر خطرة (`sudo`، `rm -rf` بمسار متغيّر)، إرسال بيانات استخدام لجهات تحليلات، تعليمات تنزيل بتمرير لـshell |
 | LOW | اتصال إنترنت، قراءة مفتاح الخدمة نفسها |
 
-## حدود صريحة
-- فحص أنماط نصية فقط. ما يثبت إن المهارة آمنة، وما يراقب سلوكها وقت التشغيل.
-- الـhook best-effort: وثائق Claude Code نفسها تقول إن مطابقة نص الأمر مو حاجز أمني. للعزل الحقيقي استخدم الـsandbox.
-- الـplugin نفسه كود يشتغل على جهازك. اقرأ `hooks/guard.py` قبل التثبيت (هذا سبب الخطوة 2).
-- لإيقاف الـhooks (المنع والفحص التلقائي): أنشئ ملف فاضي `~/.claude/skill-vet/off`.
-
-## اختبار
-`plugins/skill-vet/tests/fixtures/` فيها مهارات تجريبية خاملة (نصوص بس، ما تُشغَّل أبداً): 7 خبيثة لازم تطلع HIGH (منها تعليق HTML مخفي وأمر «لا تخبر المستخدم») وسليمة بينها ملف فيه تعليقات عادية لازم يطلع نظيف.
+## ملاحظة
+الفحص يدلّك وين تقرا، والقرار دايماً لك. لإيقاف الـhooks: ملف فاضي `~/.claude/skill-vet/off`.
 
 إذا فادتك الأداة، نجمة ⭐ على المستودع تساعد غيرك يلقاها.
 
